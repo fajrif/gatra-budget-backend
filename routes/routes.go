@@ -1,3 +1,4 @@
+// Package routes registers HTTP routes for the Gatra Budget API.
 package routes
 
 import (

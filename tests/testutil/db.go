@@ -1,3 +1,4 @@
+// Package testutil provides test helpers for Gatra Budget backend tests.
 package testutil
 
 import (

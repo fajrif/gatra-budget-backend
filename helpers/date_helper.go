@@ -1,4 +1,4 @@
-// src/helpers/date_helper.go (buat file baru untuk ini)
+// Package helpers src/helpers/date_helper.go (buat file baru untuk ini)
 package helpers
 
 import (

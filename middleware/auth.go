@@ -1,3 +1,4 @@
+// Package middleware provides HTTP middleware for the Gatra Budget API.
 package middleware
 
 import (

@@ -1,3 +1,4 @@
+// Package config provides application configuration and database setup.
 package config
 
 import (

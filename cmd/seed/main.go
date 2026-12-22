@@ -1,3 +1,4 @@
+// Command seed runs database seeders for Gatra Budget.
 package main
 
 import (
