@@ -1210,6 +1210,12 @@ const docTemplate = `{
                         "schema": {
                             "type": "object"
                         }
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Validate and roll back: nothing is saved, the response reports what would be created/updated",
+                        "name": "dry_run",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2622,6 +2628,12 @@ const docTemplate = `{
                         "schema": {
                             "type": "object"
                         }
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Validate and roll back: nothing is saved, the response reports what would be created/updated",
+                        "name": "dry_run",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3926,6 +3938,12 @@ const docTemplate = `{
                         "schema": {
                             "type": "object"
                         }
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Validate and roll back: nothing is saved, the response reports what would be created/updated",
+                        "name": "dry_run",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -4570,7 +4588,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve transactions, optionally filtered by project or cost type, with pagination",
+                "description": "Retrieve transactions, optionally filtered by project, cost type or month, with pagination",
                 "consumes": [
                     "application/json"
                 ],
@@ -4592,6 +4610,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by cost type ID (UUID)",
                         "name": "cost_type_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by month of the expense, bulan_realisasi (YYYY-MM)",
+                        "name": "month",
                         "in": "query"
                     },
                     {
@@ -4622,6 +4646,13 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "List of transactions with pagination",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid month",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
@@ -4723,6 +4754,12 @@ const docTemplate = `{
                         "schema": {
                             "type": "object"
                         }
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Validate and roll back: nothing is saved, the response reports what would be created/updated",
+                        "name": "dry_run",
+                        "in": "query"
                     }
                 ],
                 "responses": {

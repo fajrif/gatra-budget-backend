@@ -49,18 +49,20 @@ func applyTransactionRequest(t *models.Transaction, req *models.TransactionReque
 
 // GetAllTransactions godoc
 // @Summary Get all transactions
-// @Description Retrieve transactions, optionally filtered by project or cost type, with pagination
+// @Description Retrieve transactions, optionally filtered by project, cost type or month, with pagination
 // @Tags Transactions
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param project_id query string false "Filter by project ID (UUID)"
 // @Param cost_type_id query string false "Filter by cost type ID (UUID)"
+// @Param month query string false "Filter by month of the expense, bulan_realisasi (YYYY-MM)"
 // @Param search query string false "Search by deskripsi_realisasi"
 // @Param page query int false "Page number (default: 1)"
 // @Param limit query int false "Items per page (default: 20)"
 // @Param all query bool false "Get all records without pagination"
 // @Success 200 {object} map[string]any "List of transactions with pagination"
+// @Failure 400 {object} map[string]any "Invalid month"
 // @Failure 401 {object} map[string]any "Unauthorized"
 // @Failure 500 {object} map[string]any "Internal server error"
 // @Router /api/transactions [get]
@@ -83,6 +85,14 @@ func GetAllTransactions(c *fiber.Ctx) error {
 	if costTypeID := c.Query("cost_type_id"); costTypeID != "" {
 		query = query.Where("cost_type_id = ?", costTypeID)
 		queryCount = queryCount.Where("cost_type_id = ?", costTypeID)
+	}
+
+	if month := c.Query("month"); month != "" {
+		if !monthQueryPattern.MatchString(month) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "month must be in YYYY-MM format"})
+		}
+		query = query.Where("bulan_realisasi = ?", month)
+		queryCount = queryCount.Where("bulan_realisasi = ?", month)
 	}
 
 	if search := c.Query("search"); search != "" {

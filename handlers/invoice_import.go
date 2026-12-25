@@ -112,6 +112,7 @@ func buildImportKliring(r *InvoiceImportRow, req *models.InvoiceRequest, typeByN
 // @Produce json
 // @Security BearerAuth
 // @Param request body object true "rows: list of invoice rows (see template)"
+// @Param dry_run query bool false "Validate and roll back: nothing is saved, the response reports what would be created/updated"
 // @Success 200 {object} map[string]any "total, created, updated"
 // @Failure 400 {object} map[string]any "Invalid body or too many rows"
 // @Failure 422 {object} map[string]any "Validation errors per row"
@@ -121,6 +122,7 @@ func ImportInvoices(c *fiber.Ctx) error {
 	if err != nil {
 		return respondImportError(c, err)
 	}
+	dryRun := isDryRun(c)
 
 	projects, err := loadProjectIndex()
 	if err != nil {
@@ -268,7 +270,7 @@ func ImportInvoices(c *fiber.Ctx) error {
 
 	createdBy, _ := c.Locals("userEmail").(string)
 	created, updated := 0, 0
-	err = config.DB.Transaction(func(tx *gorm.DB) error {
+	err = runImport(dryRun, func(tx *gorm.DB) error {
 		for i, req := range requests {
 			invoice, isUpdate := existing[req.NoInvoice]
 			if !isUpdate {
@@ -312,5 +314,5 @@ func ImportInvoices(c *fiber.Ctx) error {
 	if err != nil {
 		return respondImportError(c, err)
 	}
-	return respondImportDone(c, len(rows), created, updated)
+	return respondImportDone(c, len(rows), created, updated, dryRun)
 }

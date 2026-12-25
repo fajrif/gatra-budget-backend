@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 
 	"gatra-budget-backend/config"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // importErrors collects every problem found in an import so the user can fix
@@ -80,8 +82,38 @@ func respondImportInvalid(c *fiber.Ctx, errs *importErrors) error {
 	})
 }
 
-func respondImportDone(c *fiber.Ctx, total, created, updated int) error {
-	return c.JSON(fiber.Map{"total": total, "created": created, "updated": updated})
+// respondImportDone reports what the import saved, or, in dry-run mode, what
+// it would have saved.
+func respondImportDone(c *fiber.Ctx, total, created, updated int, dryRun bool) error {
+	return c.JSON(fiber.Map{"total": total, "created": created, "updated": updated, "dry_run": dryRun})
+}
+
+// errDryRunRollback makes the import transaction roll back in dry-run mode.
+var errDryRunRollback = errors.New("import dry run: rolled back")
+
+// isDryRun reports whether the request asked to validate only (?dry_run=true).
+// The AI assistant uses it to check a converted file before the user commits.
+func isDryRun(c *fiber.Ctx) bool {
+	return c.Query("dry_run") == "true"
+}
+
+// runImport executes write inside one transaction. In dry-run mode every write
+// still runs, so database constraints are checked too, but the transaction is
+// always rolled back and nothing is saved.
+func runImport(dryRun bool, write func(tx *gorm.DB) error) error {
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
+		if err := write(tx); err != nil {
+			return err
+		}
+		if dryRun {
+			return errDryRunRollback
+		}
+		return nil
+	})
+	if errors.Is(err, errDryRunRollback) {
+		return nil
+	}
+	return err
 }
 
 // loadNameIndex maps the normalized values of a master-data table's name

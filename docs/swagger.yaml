@@ -1391,6 +1391,11 @@ paths:
         required: true
         schema:
           type: object
+      - description: 'Validate and roll back: nothing is saved, the response reports
+          what would be created/updated'
+        in: query
+        name: dry_run
+        type: boolean
       produces:
       - application/json
       responses:
@@ -2405,6 +2410,11 @@ paths:
         required: true
         schema:
           type: object
+      - description: 'Validate and roll back: nothing is saved, the response reports
+          what would be created/updated'
+        in: query
+        name: dry_run
+        type: boolean
       produces:
       - application/json
       responses:
@@ -3181,6 +3191,11 @@ paths:
         required: true
         schema:
           type: object
+      - description: 'Validate and roll back: nothing is saved, the response reports
+          what would be created/updated'
+        in: query
+        name: dry_run
+        type: boolean
       produces:
       - application/json
       responses:
@@ -3516,8 +3531,8 @@ paths:
     get:
       consumes:
       - application/json
-      description: Retrieve transactions, optionally filtered by project or cost type,
-        with pagination
+      description: Retrieve transactions, optionally filtered by project, cost type
+        or month, with pagination
       parameters:
       - description: Filter by project ID (UUID)
         in: query
@@ -3526,6 +3541,10 @@ paths:
       - description: Filter by cost type ID (UUID)
         in: query
         name: cost_type_id
+        type: string
+      - description: Filter by month of the expense, bulan_realisasi (YYYY-MM)
+        in: query
+        name: month
         type: string
       - description: Search by deskripsi_realisasi
         in: query
@@ -3548,6 +3567,11 @@ paths:
       responses:
         "200":
           description: List of transactions with pagination
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Invalid month
           schema:
             additionalProperties: true
             type: object
@@ -3705,6 +3729,11 @@ paths:
         required: true
         schema:
           type: object
+      - description: 'Validate and roll back: nothing is saved, the response reports
+          what would be created/updated'
+        in: query
+        name: dry_run
+        type: boolean
       produces:
       - application/json
       responses:
