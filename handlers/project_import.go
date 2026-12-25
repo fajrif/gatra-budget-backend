@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 
-	"gatra-budget-backend/config"
 	"gatra-budget-backend/helpers"
 	"gatra-budget-backend/models"
 
@@ -45,6 +44,7 @@ func optionalString(s string) *string {
 // @Produce json
 // @Security BearerAuth
 // @Param request body object true "rows: list of project rows (see template)"
+// @Param dry_run query bool false "Validate and roll back: nothing is saved, the response reports what would be created/updated"
 // @Success 200 {object} map[string]any "total, created, updated"
 // @Failure 400 {object} map[string]any "Invalid body or too many rows"
 // @Failure 422 {object} map[string]any "Validation errors per row"
@@ -54,6 +54,7 @@ func ImportProjects(c *fiber.Ctx) error {
 	if err != nil {
 		return respondImportError(c, err)
 	}
+	dryRun := isDryRun(c)
 
 	clients, err := loadNameIndex("clients", "name")
 	if err != nil {
@@ -167,7 +168,7 @@ func ImportProjects(c *fiber.Ctx) error {
 
 	createdBy, _ := c.Locals("userEmail").(string)
 	created, updated := 0, 0
-	err = config.DB.Transaction(func(tx *gorm.DB) error {
+	err = runImport(dryRun, func(tx *gorm.DB) error {
 		for _, req := range requests {
 			project, isUpdate := existing[helpers.NormalizeKey(req.NoSP2K)]
 			if !isUpdate {
@@ -190,5 +191,5 @@ func ImportProjects(c *fiber.Ctx) error {
 	if err != nil {
 		return respondImportError(c, err)
 	}
-	return respondImportDone(c, len(rows), created, updated)
+	return respondImportDone(c, len(rows), created, updated, dryRun)
 }

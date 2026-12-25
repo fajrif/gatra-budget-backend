@@ -1,3 +1,4 @@
+// Package helpers_test contains helper tests for the Gatra Budget API.
 package helpers_test
 
 import (

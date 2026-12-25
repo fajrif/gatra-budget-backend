@@ -3,7 +3,6 @@ package handlers
 import (
 	"strings"
 
-	"gatra-budget-backend/config"
 	"gatra-budget-backend/helpers"
 	"gatra-budget-backend/models"
 
@@ -32,6 +31,7 @@ type TransactionImportRow struct {
 // @Produce json
 // @Security BearerAuth
 // @Param request body object true "rows: list of transaction rows (see template)"
+// @Param dry_run query bool false "Validate and roll back: nothing is saved, the response reports what would be created/updated"
 // @Success 200 {object} map[string]any "total, created, updated"
 // @Failure 400 {object} map[string]any "Invalid body or too many rows"
 // @Failure 422 {object} map[string]any "Validation errors per row"
@@ -41,6 +41,7 @@ func ImportTransactions(c *fiber.Ctx) error {
 	if err != nil {
 		return respondImportError(c, err)
 	}
+	dryRun := isDryRun(c)
 
 	costTypes, err := loadNameIndex("cost_types", "nama_biaya")
 	if err != nil {
@@ -131,7 +132,7 @@ func ImportTransactions(c *fiber.Ctx) error {
 	}
 
 	createdBy, _ := c.Locals("userEmail").(string)
-	err = config.DB.Transaction(func(tx *gorm.DB) error {
+	err = runImport(dryRun, func(tx *gorm.DB) error {
 		for _, item := range items {
 			transaction := models.Transaction{CreatedBy: createdBy}
 			if err := applyTransactionRequest(&transaction, item.req, item.project); err != nil {
@@ -146,5 +147,5 @@ func ImportTransactions(c *fiber.Ctx) error {
 	if err != nil {
 		return respondImportError(c, err)
 	}
-	return respondImportDone(c, len(rows), len(rows), 0)
+	return respondImportDone(c, len(rows), len(rows), 0, dryRun)
 }

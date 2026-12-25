@@ -1,3 +1,4 @@
+// Package main starts the Gatra Budget API server.
 package main
 
 import (

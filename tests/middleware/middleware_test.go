@@ -1,3 +1,4 @@
+// Package middleware_test contains middleware tests for the Gatra Budget API.
 package middleware_test
 
 import (

@@ -76,3 +76,46 @@ func TestTransactionProjectCascadeDeletesTransactions(t *testing.T) {
 		t.Fatalf("expected ON DELETE CASCADE from project to remove its transactions, found %d", count)
 	}
 }
+
+// TestTransactionListFiltersByMonth checks ?month= on GET /transactions, which
+// filters by bulan_realisasi (the AI assistant uses it for monthly questions).
+func TestTransactionListFiltersByMonth(t *testing.T) {
+	tx := withTx(t)
+	project, costType := newTestProject(t, tx)
+
+	for _, d := range []string{"2026-01-05", "2026-01-28", "2026-02-03"} {
+		bulan := d[:7] // the handler computes it; set it here since we insert directly
+		trx := models.Transaction{
+			ProjectID:        project.ID,
+			CostTypeID:       costType.ID,
+			TanggalTransaksi: models.Date{Time: mustParseDate(t, d)},
+			BulanRealisasi:   &bulan,
+			JumlahRealisasi:  1_000_000,
+		}
+		if err := tx.Create(&trx).Error; err != nil {
+			t.Fatalf("create transaction: %v", err)
+		}
+	}
+
+	a := app()
+	a.Get("/transactions", handlers.GetAllTransactions)
+
+	resp := doJSON(t, a, "GET", "/transactions?all=true&project_id="+project.ID.String()+"&month=2026-01", "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, readRawBody(t, resp))
+	}
+	body := readBody(t, resp)
+	rows, _ := body["transactions"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 transactions in 2026-01, got %d", len(rows))
+	}
+	for _, r := range rows {
+		if m := r.(map[string]any)["bulan_realisasi"]; m != "2026-01" {
+			t.Fatalf("expected only 2026-01 rows, got %v", m)
+		}
+	}
+
+	if resp := doJSON(t, a, "GET", "/transactions?month=2026-13", ""); resp.StatusCode != 400 {
+		t.Fatalf("expected 400 for a malformed month, got %d", resp.StatusCode)
+	}
+}

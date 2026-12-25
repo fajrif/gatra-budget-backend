@@ -1,3 +1,4 @@
+// Package handlers contains HTTP handlers for the Gatra Budget API.
 package handlers
 
 import (

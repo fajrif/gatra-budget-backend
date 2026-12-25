@@ -1,3 +1,4 @@
+// Command generate_hash generates a bcrypt password hash.
 package main
 
 import (

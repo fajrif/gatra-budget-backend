@@ -1,8 +1,8 @@
 package helpers
 
 import (
-	// "fmt"
 	"regexp"
+	// "fmt"
 	"github.com/google/uuid"
 )
 
@@ -13,11 +13,7 @@ func IsValidEmail(email string) bool {
 	// create regex for email validation
 	regex := `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`
 	re := regexp.MustCompile(regex)
-	if(!re.MatchString(email)) {
-		return false
-	}
-
-	return true
+	return re.MatchString(email)
 }
 
 func IsValidPhoneNumber(phone string) bool {
@@ -27,13 +23,10 @@ func IsValidPhoneNumber(phone string) bool {
 	// create regex for phone number validation (only digits, optional + at the start)
 	regex := `^\+?[0-9]{10,15}$`
 	re := regexp.MustCompile(regex)
-	if(!re.MatchString(phone)) {
-		return false
-	}
-	return true
+	return re.MatchString(phone)
 }
 
-// validate password strength (min 8 characters, at least one number, one uppercase letter, one lowercase letter, one special character)
+// IsStrongPassword validate password strength (min 8 characters, at least one number, one uppercase letter, one lowercase letter, one special character)
 func IsStrongPassword(password string) bool {
 	if len(password) < 8 {
 		return false

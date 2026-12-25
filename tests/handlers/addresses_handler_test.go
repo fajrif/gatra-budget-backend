@@ -1,3 +1,4 @@
+// Package handlers_test contains handler tests for the Gatra Budget API.
 package handlers_test
 
 import (

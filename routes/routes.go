@@ -1,3 +1,4 @@
+// Package routes registers HTTP routes for the Gatra Budget API.
 package routes
 
 import (
@@ -115,6 +116,14 @@ func Setup(app *fiber.App) {
 	opCostTypes.Put("/:id", middleware.AdminOnly(), handlers.UpdateOperationalCostType)
 	opCostTypes.Delete("/:id", middleware.AdminOnly(), handlers.DeleteOperationalCostType)
 
+	// Deduction types (Master Potongan for Kliring) — reads: any user, writes: admin only
+	deductionTypes := api.Group("/deduction-types")
+	deductionTypes.Get("/", handlers.GetAllDeductionTypes)
+	deductionTypes.Get("/:id", handlers.GetDeductionType)
+	deductionTypes.Post("/", middleware.AdminOnly(), handlers.CreateDeductionType)
+	deductionTypes.Put("/:id", middleware.AdminOnly(), handlers.UpdateDeductionType)
+	deductionTypes.Delete("/:id", middleware.AdminOnly(), handlers.DeleteDeductionType)
+
 	// Cost operations (expenses not tied to a project) — full CRUD, any authenticated user
 	costOperations := api.Group("/cost-operations")
 	costOperations.Get("/", handlers.GetAllCostOperations)
@@ -141,6 +150,9 @@ func Setup(app *fiber.App) {
 	invoices.Post("/", handlers.CreateInvoice)
 	invoices.Put("/:id", handlers.UpdateInvoice)
 	invoices.Delete("/:id", handlers.DeleteInvoice)
+	// Clearing (Kliring) is a separate action from editing the bill
+	invoices.Put("/:id/kliring", handlers.KliringInvoice)
+	invoices.Delete("/:id/kliring", handlers.CancelKliringInvoice)
 
 	// Admin only routes
 	api.Use(middleware.AdminOnly())

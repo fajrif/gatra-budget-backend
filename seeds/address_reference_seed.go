@@ -1,3 +1,4 @@
+// Package seeds provides database seeders for Gatra Budget.
 package seeds
 
 import (
