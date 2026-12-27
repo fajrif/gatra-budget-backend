@@ -231,7 +231,7 @@ func GetAllForecastSheets(c *fiber.Ctx) error {
 		queryCount = queryCount.Where("nama ILIKE ?", term)
 	}
 
-	var items []ForecastSheetListItem
+	items := []ForecastSheetListItem{} // Scan leaves a nil slice nil when there are no rows: JSON null
 	if err := query.Offset(pagination.Offset).Limit(pagination.Limit).Scan(&items).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch forecast sheets"})
 	}
