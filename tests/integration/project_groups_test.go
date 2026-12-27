@@ -351,3 +351,23 @@ func TestInvoiceListFiltersByProjectGroupAndYear(t *testing.T) {
 		t.Errorf("periode_year=26: expected 400, got %d", resp.StatusCode)
 	}
 }
+
+// With no rows the list is [], never null: clients loop over it.
+func TestEmptyScannedListsAreArrays(t *testing.T) {
+	withTx(t)
+	a := groupsApp()
+	a.Get("/forecast-sheets", handlers.GetAllForecastSheets)
+
+	for path, key := range map[string]string{
+		"/project-groups?all=true&search=tidak-ada-xyz":  "project_groups",
+		"/forecast-sheets?all=true&search=tidak-ada-xyz": "forecast_sheets",
+	} {
+		resp := doJSON(t, a, "GET", path, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d: %s", path, resp.StatusCode, readRawBody(t, resp))
+		}
+		if list, ok := readBody(t, resp)[key].([]any); !ok || len(list) != 0 {
+			t.Errorf("%s: expected an empty array under %q", path, key)
+		}
+	}
+}
