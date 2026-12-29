@@ -1,5 +1,19 @@
 package helpers
 
+import "math"
+
+// CalculateMargin returns received minus project expenses for one month of the
+// monthly report. ok is false, and the margin unknown, unless the month has a
+// bill and it was received in full: tagihan equals penerimaan, compared in sen.
+// PPN is not part of penerimaan, so a bill paid with PPN never counts as full.
+func CalculateMargin(tagihan, penerimaan, pengeluaran float64) (margin float64, ok bool) {
+	billed := math.Round(tagihan * 100)
+	if billed <= 0 || billed != math.Round(penerimaan*100) {
+		return 0, false
+	}
+	return penerimaan - pengeluaran, true
+}
+
 // AbsorptionAlertThreshold is the fraction of contract value realized above
 // which a project is flagged for the absorption alert (80%).
 const AbsorptionAlertThreshold = 0.8

@@ -246,6 +246,7 @@ func TestMonthlyReportPeriodeBasis(t *testing.T) {
 		apr := rows[3].(map[string]any)
 		assertFloat(t, apr, "penerimaan", 98_000_000)
 		assertFloat(t, apr, "potongan", 2_000_000)
+		assertFloat(t, apr, "ppn", 0)
 		assertFloat(t, apr, "manajemen_fee", 10_000_000)
 	})
 
@@ -276,6 +277,78 @@ func TestMonthlyReportPeriodeBasis(t *testing.T) {
 			t.Fatalf("expected 400, got %d: %s", resp.StatusCode, readRawBody(t, resp))
 		}
 	})
+}
+
+// TestMonthlyReportMargin: a margin exists only for a month whose bill was
+// received in full, and its totals leave the other months out.
+func TestMonthlyReportMargin(t *testing.T) {
+	tx := withTx(t)
+	newTestUser(t, tx, "reports-margin@gatrahitawasana.com", "admin")
+	project, costType := newTestProject(t, tx)
+
+	bayar := models.Date{Time: mustParseDate(t, "2031-06-05")}
+	invoice := func(no, month string, nilai, penerimaan, ppn float64) {
+		t.Helper()
+		inv := models.Invoice{ProjectID: project.ID, NoInvoice: no, NamaInvoice: no,
+			TglTagihan:     models.Date{Time: mustParseDate(t, month+"-10")},
+			PeriodeTagihan: models.MonthList{month}, MetodePembayaran: models.PaymentMethodKontrak,
+			TglBayar: &bayar, Status: models.InvoiceStatusKliring,
+			Nilai: nilai, NilaiPenerimaan: &penerimaan, NilaiPPN: ppn}
+		if err := tx.Create(&inv).Error; err != nil {
+			t.Fatalf("failed to create invoice: %v", err)
+		}
+	}
+	invoice("INV-M-1", "2031-01", 100_000_000, 100_000_000, 0)   // received in full
+	invoice("INV-M-2", "2031-02", 50_000_000, 49_000_000, 0)     // deduction
+	invoice("INV-M-3", "2031-03", 9_990_000, 9_000_000, 990_000) // PPN
+
+	for _, month := range []string{"2031-01", "2031-02"} {
+		month := month
+		operationalType := models.OperationalCostType{NamaBiaya: "Margin " + month}
+		if err := tx.Create(&operationalType).Error; err != nil {
+			t.Fatalf("failed to create operational cost type: %v", err)
+		}
+		if err := tx.Create(&models.Transaction{ProjectID: project.ID, CostTypeID: costType.ID, BulanRealisasi: &month, JumlahRealisasi: 60_000_000,
+			TanggalTransaksi: models.Date{Time: mustParseDate(t, month+"-15")}}).Error; err != nil {
+			t.Fatalf("failed to create transaction: %v", err)
+		}
+		if err := tx.Create(&models.CostOperation{OperationalCostTypeID: operationalType.ID, BulanRealisasi: &month, Jumlah: 50_000_000,
+			TanggalTransaksi: models.Date{Time: mustParseDate(t, month+"-15")}}).Error; err != nil {
+			t.Fatalf("failed to create cost operation: %v", err)
+		}
+	}
+
+	a := app()
+	routes.Setup(a)
+	token := loginAndGetToken(t, a, "reports-margin@gatrahitawasana.com")
+	resp := authedGet(t, a, "/api/reports/monthly?year=2031&basis=periode", token)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, readRawBody(t, resp))
+	}
+	body := readBody(t, resp)
+	rows := body["rows"].([]any)
+
+	for name, m := range map[string]map[string]any{
+		"full month": rows[0].(map[string]any),
+		"totals":     body["totals"].(map[string]any),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertFloat(t, m, "margin", 40_000_000)
+			assertFloat(t, m, "margin_pct", 40)
+			assertFloat(t, m, "selisih_operasional", -10_000_000)
+			assertFloat(t, m, "selisih_operasional_pct", -10)
+		})
+	}
+
+	// Deduction, PPN and nothing billed.
+	for _, i := range []int{1, 2, 3} {
+		row := rows[i].(map[string]any)
+		for _, key := range []string{"margin", "margin_pct", "selisih_operasional", "selisih_operasional_pct"} {
+			if v, present := row[key]; !present || v != nil {
+				t.Errorf("row %d: expected %s to be null, got %v", i, key, v)
+			}
+		}
+	}
 }
 
 // loginAndGetToken logs in through the real login route for a user created in

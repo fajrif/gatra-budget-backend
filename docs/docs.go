@@ -2608,7 +2608,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Validates every row first; if any row is invalid nothing is saved and all errors are returned (422). A row whose no_invoice already exists updates that invoice. A Kliring row clears the invoice (tgl_bayar, nilai_penerimaan; a lower value needs jenis_potongan); a Submit row leaves it unpaid.",
+                "description": "Validates every row first; if any row is invalid nothing is saved and all errors are returned (422). A row whose no_invoice already exists updates that invoice. A Kliring row clears the invoice (tgl_bayar, nilai_penerimaan, nilai_ppn which is computed when empty for bills below Rp 10.000.000; an unexplained gap needs jenis_potongan); a Submit row leaves it unpaid.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2814,7 +2814,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Sets status Kliring, tgl_bayar and nilai_penerimaan and replaces the deductions. Rejected unless nilai_penerimaan + SUM(potongan) equals the invoice nilai. Calling it again on a Kliring invoice edits the clearing.",
+                "description": "Sets status Kliring, tgl_bayar, nilai_penerimaan and nilai_ppn and replaces the deductions. Rejected unless nilai_penerimaan + nilai_ppn + SUM(potongan) equals the invoice nilai; nilai_ppn is only allowed below Rp 10.000.000. Calling it again on a Kliring invoice edits the clearing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2879,7 +2879,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Clears tgl_bayar and nilai_penerimaan and deletes the deductions.",
+                "description": "Clears tgl_bayar, nilai_penerimaan and nilai_ppn and deletes the deductions.",
                 "tags": [
                     "Invoices"
                 ],
@@ -4368,7 +4368,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments and fees (Kliring invoices), and received minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills.",
+                "description": "Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments, PPN and fees (Kliring invoices), and received (without PPN) minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills. margin (penerimaan - project expenses) and selisih_operasional (margin - operational expenses), with their percentages of penerimaan, are null unless the month has a bill and penerimaan equals tagihan; their totals cover only those months.",
                 "tags": [
                     "Reports"
                 ],
@@ -5501,6 +5501,9 @@ const docTemplate = `{
                 "nilai_penerimaan": {
                     "type": "number"
                 },
+                "nilai_ppn": {
+                    "type": "number"
+                },
                 "potongan": {
                     "type": "array",
                     "items": {
@@ -5881,10 +5884,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "nilai": {
-                    "description": "Nilai is the billed amount (Nilai Tagihan). NilaiPenerimaan is the amount\nactually received, set when the invoice is cleared (Kliring). Deductions\nexplain the difference: nilai = nilai_penerimaan + SUM(deductions).",
+                    "description": "Nilai is the billed amount (Nilai Tagihan). NilaiPenerimaan is the amount\nactually received without PPN, set when the invoice is cleared (Kliring).\nNilaiPPN is the PPN included in the payment of a bill below Rp 10.000.000\n(see helpers.InclusivePPN). Deductions explain the rest:\nnilai = nilai_penerimaan + nilai_ppn + SUM(deductions).",
                     "type": "number"
                 },
                 "nilai_penerimaan": {
+                    "type": "number"
+                },
+                "nilai_ppn": {
                     "type": "number"
                 },
                 "no_invoice": {

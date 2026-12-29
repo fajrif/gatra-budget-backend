@@ -153,7 +153,7 @@ func TestGetMonthlyReport(t *testing.T) {
 		}
 
 		// Queries run in order: project expenses, operational expenses, billed,
-		// received, deductions (nilai - nilai_penerimaan), received fee.
+		// received, PPN, deductions (nilai - nilai_penerimaan - nilai_ppn), received fee.
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "transactions"`)).
 			WillReturnRows(monthRows([]driver.Value{"2026-01", 400_000_000.0}, []driver.Value{"2026-02", 450_000_000.0}))
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "cost_operations"`)).
@@ -162,6 +162,8 @@ func TestGetMonthlyReport(t *testing.T) {
 			WillReturnRows(monthRows([]driver.Value{"2026-01", 600_000_000.0}))
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).
 			WillReturnRows(monthRows([]driver.Value{"2026-02", 500_000_000.0}))
+		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).
+			WillReturnRows(monthRows([]driver.Value{"2026-02", 990_000.0}))
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).
 			WillReturnRows(monthRows([]driver.Value{"2026-02", 25_000_000.0}))
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).
@@ -189,7 +191,9 @@ func TestGetMonthlyReport(t *testing.T) {
 		assert.Equal(t, 500_000_000.0, feb["penerimaan"])
 		assert.Equal(t, 25_000_000.0, feb["potongan"])
 		assert.Equal(t, 50_000_000.0, feb["manajemen_fee"])
-		assert.Equal(t, 50_000_000.0, feb["selisih"])
+		assert.Equal(t, 50_000_000.0, feb["selisih"], "PPN is not part of selisih")
+		assert.Equal(t, 990_000.0, feb["ppn"])
+		assert.Equal(t, 500_990_000.0, feb["penerimaan_ppn"])
 
 		assert.Equal(t, 0.0, rows[11].(map[string]any)["pengeluaran"], "empty months are zero")
 
@@ -212,7 +216,8 @@ func TestGetMonthlyReport(t *testing.T) {
 		empty := func() *sqlmock.Rows { return sqlmock.NewRows([]string{"month", "total"}) }
 		// No cost_operations query is expected: the mock fails on any extra query.
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "transactions"`)).WillReturnRows(empty())
-		// billed, received, deductions, received fee
+		// billed, received, PPN, deductions, received fee
+		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).WillReturnRows(empty())
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).WillReturnRows(empty())
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).WillReturnRows(empty())
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "invoices"`)).WillReturnRows(empty())
@@ -231,8 +236,8 @@ func TestGetMonthlyReport(t *testing.T) {
 		empty := func() *sqlmock.Rows { return sqlmock.NewRows([]string{"month", "total"}) }
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "transactions"`)).WillReturnRows(empty())
 		mock.ExpectQuery(regexp.QuoteMeta(`FROM "cost_operations"`)).WillReturnRows(empty())
-		// billed, received, deductions, received fee: all read the period months.
-		for i := 0; i < 4; i++ {
+		// billed, received, PPN, deductions, received fee: all read the period months.
+		for i := 0; i < 5; i++ {
 			mock.ExpectQuery(regexp.QuoteMeta(`CROSS JOIN LATERAL unnest(invoices.periode_tagihan)`)).
 				WillReturnRows(empty())
 		}
