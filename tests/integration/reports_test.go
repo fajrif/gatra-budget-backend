@@ -246,6 +246,7 @@ func TestMonthlyReportPeriodeBasis(t *testing.T) {
 		apr := rows[3].(map[string]any)
 		assertFloat(t, apr, "penerimaan", 98_000_000)
 		assertFloat(t, apr, "potongan", 2_000_000)
+		assertFloat(t, apr, "ppn", 0)
 		assertFloat(t, apr, "manajemen_fee", 10_000_000)
 	})
 

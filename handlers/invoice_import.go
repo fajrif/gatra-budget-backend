@@ -27,6 +27,7 @@ type InvoiceImportRow struct {
 	PeriodeTagihan   string `json:"periode_tagihan"`
 	Nilai            string `json:"nilai"`
 	NilaiPenerimaan  string `json:"nilai_penerimaan"`
+	NilaiPPN         string `json:"nilai_ppn"`
 	JenisPotongan    string `json:"jenis_potongan"`
 	ManajemenFee     string `json:"manajemen_fee"`
 	Description      string `json:"description"`
@@ -63,16 +64,26 @@ func splitPeriods(s string) []string {
 	})
 }
 
-// buildImportKliring turns a Kliring row into a validated plan. The row's
-// nilai_penerimaan defaults to nilai (nothing deducted). A lower value needs
-// jenis_potongan, the master deduction type that takes the whole gap as one row.
+// buildImportKliring turns a Kliring row into a validated plan. An empty
+// nilai_ppn is computed for bills below Rp 10.000.000 (helpers.InclusivePPN).
+// The row's nilai_penerimaan defaults to nilai - nilai_ppn (nothing deducted). A
+// lower value needs jenis_potongan, the master deduction type that takes the
+// whole gap as one row.
 // Several deductions per invoice are entered through the Kliring dialog instead.
 func buildImportKliring(r *InvoiceImportRow, req *models.InvoiceRequest, typeByName map[string]uuid.UUID) (*kliringPlan, error) {
 	tglTagihan, err := helpers.ParseDateString(&req.TglTagihan)
 	if err != nil {
 		return nil, fiber.NewError(fiber.StatusBadRequest, "tgl_tagihan tidak valid")
 	}
-	penerimaan := req.Nilai
+	ppn := helpers.InclusivePPN(req.Nilai)
+	if r.NilaiPPN != "" {
+		v, ok := helpers.ParseImportAmount(r.NilaiPPN)
+		if !ok {
+			return nil, fiber.NewError(fiber.StatusBadRequest, "nilai_ppn harus berupa angka")
+		}
+		ppn = v
+	}
+	penerimaan := float64(centsOf(req.Nilai)-centsOf(ppn)) / 100
 	if r.NilaiPenerimaan != "" {
 		v, ok := helpers.ParseImportAmount(r.NilaiPenerimaan)
 		if !ok {
@@ -82,7 +93,11 @@ func buildImportKliring(r *InvoiceImportRow, req *models.InvoiceRequest, typeByN
 	}
 
 	var potongan []KliringPotonganRequest
-	gap := centsOf(req.Nilai) - centsOf(penerimaan)
+	gap := centsOf(req.Nilai) - centsOf(penerimaan) - centsOf(ppn)
+	if gap < 0 && r.NilaiPPN == "" && ppn > 0 {
+		return nil, fiber.NewError(fiber.StatusBadRequest,
+			"nilai_penerimaan diisi tanpa PPN (PPN "+formatRupiahGap(centsOf(ppn))+"); kosongkan atau kurangi PPN, atau isi nilai_ppn 0 bila tanpa PPN")
+	}
 	switch {
 	case gap > 0:
 		if r.JenisPotongan == "" {
@@ -100,13 +115,14 @@ func buildImportKliring(r *InvoiceImportRow, req *models.InvoiceRequest, typeByN
 	return planKliring(req.Nilai, tglTagihan.UTC(), &KliringRequest{
 		TglBayar:        r.TglBayar,
 		NilaiPenerimaan: penerimaan,
+		NilaiPPN:        ppn,
 		Potongan:        potongan,
 	})
 }
 
 // ImportInvoices godoc
 // @Summary Import invoices from Excel rows
-// @Description Validates every row first; if any row is invalid nothing is saved and all errors are returned (422). A row whose no_invoice already exists updates that invoice. A Kliring row clears the invoice (tgl_bayar, nilai_penerimaan; a lower value needs jenis_potongan); a Submit row leaves it unpaid.
+// @Description Validates every row first; if any row is invalid nothing is saved and all errors are returned (422). A row whose no_invoice already exists updates that invoice. A Kliring row clears the invoice (tgl_bayar, nilai_penerimaan, nilai_ppn which is computed when empty for bills below Rp 10.000.000; an unexplained gap needs jenis_potongan); a Submit row leaves it unpaid.
 // @Tags Invoices
 // @Accept json
 // @Produce json
@@ -165,6 +181,7 @@ func ImportInvoices(c *fiber.Ctx) error {
 		r.Nilai = strings.TrimSpace(r.Nilai)
 		r.NilaiPenerimaan = strings.TrimSpace(r.NilaiPenerimaan)
 		r.JenisPotongan = strings.TrimSpace(r.JenisPotongan)
+		r.NilaiPPN = strings.TrimSpace(r.NilaiPPN)
 		r.ManajemenFee = strings.TrimSpace(r.ManajemenFee)
 
 		before := len(errs.list)
@@ -184,6 +201,9 @@ func ImportInvoices(c *fiber.Ctx) error {
 		case models.InvoiceStatusSubmit:
 			if r.TglBayar != "" {
 				errs.add(r.Row, "tgl_bayar", "harus kosong bila status Submit")
+			}
+			if v, ok := helpers.ParseImportAmount(r.NilaiPPN); r.NilaiPPN != "" && (!ok || v != 0) {
+				errs.add(r.Row, "nilai_ppn", "hanya diisi bila status Kliring")
 			}
 			if r.NilaiPenerimaan != "" || r.JenisPotongan != "" {
 				errs.add(r.Row, "nilai_penerimaan", "hanya diisi bila status Kliring")
@@ -287,10 +307,12 @@ func ImportInvoices(c *fiber.Ctx) error {
 				invoice.Status = models.InvoiceStatusKliring
 				invoice.TglBayar = &models.Date{Time: plan.TglBayar}
 				invoice.NilaiPenerimaan = &paid
+				invoice.NilaiPPN = plan.NilaiPPN
 			} else {
 				invoice.Status = models.InvoiceStatusSubmit
 				invoice.TglBayar = nil
 				invoice.NilaiPenerimaan = nil
+				invoice.NilaiPPN = 0
 			}
 
 			if isUpdate {

@@ -33,7 +33,8 @@ type ProjectSummary struct {
 	TotalInvoice      float64   `json:"total_invoice"`
 	TotalKliring      float64   `json:"total_kliring"`    // billed amount (nilai) of Kliring invoices
 	TotalPenerimaan   float64   `json:"total_penerimaan"` // amount actually received for Kliring invoices
-	TotalPotongan     float64   `json:"total_potongan"`   // total_kliring - total_penerimaan
+	TotalPPN          float64   `json:"total_ppn"`        // PPN received, to be remitted by Gatra
+	TotalPotongan     float64   `json:"total_potongan"`   // total_kliring - total_penerimaan - total_ppn
 	TotalOutstanding  float64   `json:"total_outstanding"`
 	TotalManajemenFee float64   `json:"total_manajemen_fee"`
 	ProfitMargin      float64   `json:"profit_margin"`
@@ -46,10 +47,12 @@ type MonthlyReportRow struct {
 	Operasional      float64 `json:"operasional"`       // operational expenses (cost_operations)
 	TotalPengeluaran float64 `json:"total_pengeluaran"` // pengeluaran + operasional
 	Tagihan          float64 `json:"tagihan"`
-	Penerimaan       float64 `json:"penerimaan"` // amount received (nilai_penerimaan)
-	Potongan         float64 `json:"potongan"`   // deductions taken at Kliring: nilai - nilai_penerimaan
+	Penerimaan       float64 `json:"penerimaan"`     // amount received without PPN (nilai_penerimaan)
+	PPN              float64 `json:"ppn"`            // PPN received, to be remitted by Gatra
+	PenerimaanPPN    float64 `json:"penerimaan_ppn"` // penerimaan + ppn
+	Potongan         float64 `json:"potongan"`       // deductions taken at Kliring: nilai - nilai_penerimaan - nilai_ppn
 	ManajemenFee     float64 `json:"manajemen_fee"`
-	Selisih          float64 `json:"selisih"` // penerimaan - total_pengeluaran
+	Selisih          float64 `json:"selisih"` // penerimaan - total_pengeluaran; PPN is tax money, not counted
 }
 
 // MonthlyReportTotals sums the twelve months of the report.
@@ -59,6 +62,8 @@ type MonthlyReportTotals struct {
 	TotalPengeluaran float64 `json:"total_pengeluaran"`
 	Tagihan          float64 `json:"tagihan"`
 	Penerimaan       float64 `json:"penerimaan"`
+	PPN              float64 `json:"ppn"`
+	PenerimaanPPN    float64 `json:"penerimaan_ppn"`
 	Potongan         float64 `json:"potongan"`
 	ManajemenFee     float64 `json:"manajemen_fee"`
 	Selisih          float64 `json:"selisih"`
@@ -76,6 +81,7 @@ type invoiceTotal struct {
 	TotalInvoice     float64
 	TotalKliring     float64
 	TotalPenerimaan  float64
+	TotalPPN         float64 `gorm:"column:total_ppn"`
 	TotalOutstanding float64
 	TotalFee         float64
 }
@@ -125,6 +131,7 @@ func projectInvoiceTotals(db *gorm.DB, projectIDs []uuid.UUID) (map[uuid.UUID]in
 			COALESCE(SUM(nilai), 0) AS total_invoice,
 			COALESCE(SUM(nilai) FILTER (WHERE status = 'Kliring'), 0) AS total_kliring,
 			COALESCE(SUM(nilai_penerimaan) FILTER (WHERE status = 'Kliring'), 0) AS total_penerimaan,
+			COALESCE(SUM(nilai_ppn) FILTER (WHERE status = 'Kliring'), 0) AS total_ppn,
 			COALESCE(SUM(nilai) FILTER (WHERE status = 'Submit'), 0) AS total_outstanding,
 			COALESCE(SUM(manajemen_fee), 0) AS total_fee`).
 		Where("project_id IN ?", projectIDs).
@@ -158,7 +165,8 @@ func buildProjectSummary(p models.Project, totalRealisasi float64, inv invoiceTo
 		TotalInvoice:      inv.TotalInvoice,
 		TotalKliring:      inv.TotalKliring,
 		TotalPenerimaan:   inv.TotalPenerimaan,
-		TotalPotongan:     inv.TotalKliring - inv.TotalPenerimaan,
+		TotalPPN:          inv.TotalPPN,
+		TotalPotongan:     inv.TotalKliring - inv.TotalPenerimaan - inv.TotalPPN,
 		TotalOutstanding:  inv.TotalOutstanding,
 		TotalManajemenFee: inv.TotalFee,
 		ProfitMargin:      inv.TotalFee,
@@ -300,7 +308,7 @@ func monthTotals(q *gorm.DB) (map[string]float64, error) {
 
 // GetMonthlyReport godoc
 // @Summary Get the monthly expense and invoice report (admin only)
-// @Description Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments and fees (Kliring invoices), and received minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills.
+// @Description Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments, PPN and fees (Kliring invoices), and received (without PPN) minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills.
 // @Tags Reports
 // @Security BearerAuth
 // @Param year query int false "Year (default: current year)"
@@ -369,8 +377,13 @@ func GetMonthlyReport(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to aggregate invoices"})
 	}
 
+	ppn, err := invoiceMonthTotals(basis, projectID, "tgl_bayar", "invoices.nilai_ppn", true, prefix)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to aggregate invoices"})
+	}
+
 	// Deductions taken at Kliring: the billed amount that was not received.
-	potongan, err := invoiceMonthTotals(basis, projectID, "tgl_bayar", "invoices.nilai - invoices.nilai_penerimaan", true, prefix)
+	potongan, err := invoiceMonthTotals(basis, projectID, "tgl_bayar", "invoices.nilai - invoices.nilai_penerimaan - invoices.nilai_ppn", true, prefix)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to aggregate invoices"})
 	}
@@ -392,6 +405,8 @@ func GetMonthlyReport(c *fiber.Ctx) error {
 			TotalPengeluaran: total,
 			Tagihan:          tagihan[key],
 			Penerimaan:       penerimaan[key],
+			PPN:              ppn[key],
+			PenerimaanPPN:    penerimaan[key] + ppn[key],
 			Potongan:         potongan[key],
 			ManajemenFee:     fee[key],
 			Selisih:          penerimaan[key] - total,
@@ -403,6 +418,8 @@ func GetMonthlyReport(c *fiber.Ctx) error {
 		totals.TotalPengeluaran += row.TotalPengeluaran
 		totals.Tagihan += row.Tagihan
 		totals.Penerimaan += row.Penerimaan
+		totals.PPN += row.PPN
+		totals.PenerimaanPPN += row.PenerimaanPPN
 		totals.Potongan += row.Potongan
 		totals.ManajemenFee += row.ManajemenFee
 		totals.Selisih += row.Selisih

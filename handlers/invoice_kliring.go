@@ -23,10 +23,12 @@ type KliringPotonganRequest struct {
 }
 
 // KliringRequest clears an invoice: the payment date, the amount actually
-// received and the deductions that explain the gap to Nilai Tagihan.
+// received, the PPN included in it (only for bills below Rp 10.000.000) and the
+// deductions that explain the gap to Nilai Tagihan.
 type KliringRequest struct {
 	TglBayar        string                   `json:"tgl_bayar"`
 	NilaiPenerimaan float64                  `json:"nilai_penerimaan"`
+	NilaiPPN        float64                  `json:"nilai_ppn"`
 	Potongan        []KliringPotonganRequest `json:"potongan"`
 }
 
@@ -41,6 +43,7 @@ type kliringPotongan struct {
 type kliringPlan struct {
 	TglBayar        time.Time
 	NilaiPenerimaan float64
+	NilaiPPN        float64
 	Potongan        []kliringPotongan
 }
 
@@ -70,7 +73,7 @@ func formatRupiahGap(cents int64) string {
 
 // planKliring validates a KliringRequest against the billed amount and the
 // billing date of the invoice it clears. It does not touch the database.
-// The rule is nilai_penerimaan + SUM(potongan) = nilai, compared in sen.
+// The rule is nilai_penerimaan + nilai_ppn + SUM(potongan) = nilai, compared in sen.
 func planKliring(nilai float64, tglTagihan time.Time, req *KliringRequest) (*kliringPlan, error) {
 	if req.TglBayar == "" {
 		return nil, fiber.NewError(fiber.StatusBadRequest, "tgl_bayar wajib diisi")
@@ -86,9 +89,17 @@ func planKliring(nilai float64, tglTagihan time.Time, req *KliringRequest) (*kli
 		return nil, fiber.NewError(fiber.StatusBadRequest, "nilai_penerimaan tidak boleh negatif")
 	}
 
+	if req.NilaiPPN < 0 {
+		return nil, fiber.NewError(fiber.StatusBadRequest, "nilai_ppn tidak boleh negatif")
+	}
+	if req.NilaiPPN > 0 && nilai >= helpers.PPNThreshold {
+		return nil, fiber.NewError(fiber.StatusBadRequest, "nilai_ppn hanya untuk tagihan di bawah Rp 10.000.000")
+	}
+
 	plan := &kliringPlan{
 		TglBayar:        *tglBayar,
 		NilaiPenerimaan: req.NilaiPenerimaan,
+		NilaiPPN:        req.NilaiPPN,
 		Potongan:        make([]kliringPotongan, 0, len(req.Potongan)),
 	}
 	var potonganCents int64
@@ -108,14 +119,14 @@ func planKliring(nilai float64, tglTagihan time.Time, req *KliringRequest) (*kli
 		})
 	}
 
-	gap := centsOf(nilai) - centsOf(req.NilaiPenerimaan) - potonganCents
+	gap := centsOf(nilai) - centsOf(req.NilaiPenerimaan) - centsOf(req.NilaiPPN) - potonganCents
 	switch {
 	case gap > 0:
 		return nil, fiber.NewError(fiber.StatusBadRequest,
 			"nilai_penerimaan tidak seimbang dengan nilai tagihan: masih kurang "+formatRupiahGap(gap)+" yang belum dijelaskan potongan")
 	case gap < 0:
 		return nil, fiber.NewError(fiber.StatusBadRequest,
-			"nilai_penerimaan + potongan melebihi nilai tagihan sebesar "+formatRupiahGap(-gap))
+			"nilai_penerimaan + nilai_ppn + potongan melebihi nilai tagihan sebesar "+formatRupiahGap(-gap))
 	}
 	return plan, nil
 }
@@ -151,6 +162,7 @@ func applyKliring(tx *gorm.DB, invoiceID uuid.UUID, plan *kliringPlan) error {
 		"status":           models.InvoiceStatusKliring,
 		"tgl_bayar":        plan.TglBayar,
 		"nilai_penerimaan": plan.NilaiPenerimaan,
+		"nilai_ppn":        plan.NilaiPPN,
 		"updated_at":       time.Now(),
 	}).Error; err != nil {
 		return err
@@ -185,6 +197,7 @@ func clearKliring(tx *gorm.DB, invoiceID uuid.UUID) error {
 		"status":           models.InvoiceStatusSubmit,
 		"tgl_bayar":        nil,
 		"nilai_penerimaan": nil,
+		"nilai_ppn":        0,
 		"updated_at":       time.Now(),
 	}).Error; err != nil {
 		return err
@@ -194,7 +207,7 @@ func clearKliring(tx *gorm.DB, invoiceID uuid.UUID) error {
 
 // KliringInvoice godoc
 // @Summary Clear an invoice (mark as paid) with its received amount and deductions
-// @Description Sets status Kliring, tgl_bayar and nilai_penerimaan and replaces the deductions. Rejected unless nilai_penerimaan + SUM(potongan) equals the invoice nilai. Calling it again on a Kliring invoice edits the clearing.
+// @Description Sets status Kliring, tgl_bayar, nilai_penerimaan and nilai_ppn and replaces the deductions. Rejected unless nilai_penerimaan + nilai_ppn + SUM(potongan) equals the invoice nilai; nilai_ppn is only allowed below Rp 10.000.000. Calling it again on a Kliring invoice edits the clearing.
 // @Tags Invoices
 // @Accept json
 // @Produce json
@@ -238,7 +251,7 @@ func KliringInvoice(c *fiber.Ctx) error {
 
 // CancelKliringInvoice godoc
 // @Summary Cancel the clearing of an invoice (back to Submit)
-// @Description Clears tgl_bayar and nilai_penerimaan and deletes the deductions.
+// @Description Clears tgl_bayar, nilai_penerimaan and nilai_ppn and deletes the deductions.
 // @Tags Invoices
 // @Security BearerAuth
 // @Param id path string true "Invoice ID (UUID)"

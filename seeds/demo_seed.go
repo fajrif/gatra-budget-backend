@@ -435,14 +435,14 @@ func demoSeedInvoices(tx *gorm.DB) error {
 
 	var deductions []models.InvoiceDeduction
 	for _, inv := range rows {
-		if inv.NilaiPenerimaan == nil || *inv.NilaiPenerimaan >= inv.Nilai {
+		if inv.NilaiPenerimaan == nil || *inv.NilaiPenerimaan+inv.NilaiPPN >= inv.Nilai {
 			continue
 		}
 		deductions = append(deductions, models.InvoiceDeduction{
 			ID:              demoID("ded", inv.NoInvoice),
 			InvoiceID:       inv.ID,
 			DeductionTypeID: id("50000000-0000-4000-8000-000000000001"), // PPh Badan
-			Jumlah:          inv.Nilai - *inv.NilaiPenerimaan,
+			Jumlah:          inv.Nilai - *inv.NilaiPenerimaan - inv.NilaiPPN,
 			Keterangan:      strPtr("PPh Badan dipotong klien"),
 		})
 	}
@@ -473,9 +473,10 @@ func demoInvoice(p demoProject, seq string, periods models.MonthList, nilai floa
 		inv.TglBayar = &models.Date{Time: paid}
 		// Every third demo invoice is paid net of PPh Badan (2%), so the
 		// Kliring dialog and the potongan reports have real data.
-		received := nilai
+		inv.NilaiPPN = helpers.InclusivePPN(nilai)
+		received := nilai - inv.NilaiPPN
 		if billed.Month()%3 == 0 {
-			received = nilai - roundK(nilai*0.02)
+			received -= roundK(nilai * 0.02)
 		}
 		inv.NilaiPenerimaan = &received
 	}

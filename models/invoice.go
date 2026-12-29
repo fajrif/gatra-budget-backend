@@ -33,10 +33,13 @@ type Invoice struct {
 	MetodePembayaran string    `gorm:"not null;default:'Kontrak'" json:"metode_pembayaran"`
 	PeriodeTagihan   MonthList `gorm:"type:varchar(7)[];not null" json:"periode_tagihan"`
 	// Nilai is the billed amount (Nilai Tagihan). NilaiPenerimaan is the amount
-	// actually received, set when the invoice is cleared (Kliring). Deductions
-	// explain the difference: nilai = nilai_penerimaan + SUM(deductions).
+	// actually received without PPN, set when the invoice is cleared (Kliring).
+	// NilaiPPN is the PPN included in the payment of a bill below Rp 10.000.000
+	// (see helpers.InclusivePPN). Deductions explain the rest:
+	// nilai = nilai_penerimaan + nilai_ppn + SUM(deductions).
 	Nilai           float64            `gorm:"type:numeric(20,2);not null" json:"nilai"`
 	NilaiPenerimaan *float64           `gorm:"type:numeric(20,2)" json:"nilai_penerimaan"`
+	NilaiPPN        float64            `gorm:"column:nilai_ppn;type:numeric(20,2);not null;default:0" json:"nilai_ppn"`
 	Deductions      []InvoiceDeduction `gorm:"foreignKey:InvoiceID" json:"deductions,omitempty"`
 	Description     *string            `json:"description,omitempty"`
 	ManajemenFee    float64            `gorm:"type:numeric(20,2);not null;default:0" json:"manajemen_fee"`
@@ -51,7 +54,7 @@ func (Invoice) TableName() string {
 
 // InvoiceRequest is the client-bindable subset of Invoice. It excludes
 // CreatedBy, which is set from the authenticated user, and the clearing fields
-// (status, tgl_bayar, nilai_penerimaan, deductions), which only the Kliring
+// (status, tgl_bayar, nilai_penerimaan, nilai_ppn, deductions), which only the Kliring
 // endpoints change. A new invoice always starts as Submit.
 type InvoiceRequest struct {
 	NoInvoice        string   `json:"no_invoice"`
