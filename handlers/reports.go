@@ -53,6 +53,30 @@ type MonthlyReportRow struct {
 	Potongan         float64 `json:"potongan"`       // deductions taken at Kliring: nilai - nilai_penerimaan - nilai_ppn
 	ManajemenFee     float64 `json:"manajemen_fee"`
 	Selisih          float64 `json:"selisih"` // penerimaan - total_pengeluaran; PPN is tax money, not counted
+	MonthlyMargin
+}
+
+// MonthlyMargin is the margin of one month, or of the months that have one.
+// Every field is null when there is none: see helpers.CalculateMargin.
+type MonthlyMargin struct {
+	Margin                *float64 `json:"margin"`                  // penerimaan - pengeluaran (project expenses)
+	MarginPct             *float64 `json:"margin_pct"`              // margin / penerimaan x 100
+	SelisihOperasional    *float64 `json:"selisih_operasional"`     // margin - operasional
+	SelisihOperasionalPct *float64 `json:"selisih_operasional_pct"` // selisih_operasional / penerimaan x 100
+}
+
+// newMonthlyMargin builds the margin fields from a margin, the operational
+// expenses set against it and the amount received, which must be above zero.
+func newMonthlyMargin(margin, operasional, penerimaan float64) MonthlyMargin {
+	selisih := margin - operasional
+	marginPct := margin / penerimaan * 100
+	selisihPct := selisih / penerimaan * 100
+	return MonthlyMargin{
+		Margin:                &margin,
+		MarginPct:             &marginPct,
+		SelisihOperasional:    &selisih,
+		SelisihOperasionalPct: &selisihPct,
+	}
 }
 
 // MonthlyReportTotals sums the twelve months of the report.
@@ -67,6 +91,7 @@ type MonthlyReportTotals struct {
 	Potongan         float64 `json:"potongan"`
 	ManajemenFee     float64 `json:"manajemen_fee"`
 	Selisih          float64 `json:"selisih"`
+	MonthlyMargin
 }
 
 // realisasiTotal is one GROUP BY result row from transactions.
@@ -308,7 +333,7 @@ func monthTotals(q *gorm.DB) (map[string]float64, error) {
 
 // GetMonthlyReport godoc
 // @Summary Get the monthly expense and invoice report (admin only)
-// @Description Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments, PPN and fees (Kliring invoices), and received (without PPN) minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills.
+// @Description Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments, PPN and fees (Kliring invoices), and received (without PPN) minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills. margin (penerimaan - project expenses) and selisih_operasional (margin - operational expenses), with their percentages of penerimaan, are null unless the month has a bill and penerimaan equals tagihan; their totals cover only those months.
 // @Tags Reports
 // @Security BearerAuth
 // @Param year query int false "Year (default: current year)"
@@ -395,6 +420,8 @@ func GetMonthlyReport(c *fiber.Ctx) error {
 
 	rows := make([]MonthlyReportRow, 0, 12)
 	var totals MonthlyReportTotals
+	// Sums over the months that have a margin, for the margin totals.
+	var marginSum, marginOperasional, marginPenerimaan float64
 	for m := 1; m <= 12; m++ {
 		key := time.Date(year, time.Month(m), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
 		total := pengeluaran[key] + operasional[key]
@@ -411,6 +438,12 @@ func GetMonthlyReport(c *fiber.Ctx) error {
 			ManajemenFee:     fee[key],
 			Selisih:          penerimaan[key] - total,
 		}
+		if margin, ok := helpers.CalculateMargin(row.Tagihan, row.Penerimaan, row.Pengeluaran); ok {
+			row.MonthlyMargin = newMonthlyMargin(margin, row.Operasional, row.Penerimaan)
+			marginSum += margin
+			marginOperasional += row.Operasional
+			marginPenerimaan += row.Penerimaan
+		}
 		rows = append(rows, row)
 
 		totals.Pengeluaran += row.Pengeluaran
@@ -423,6 +456,10 @@ func GetMonthlyReport(c *fiber.Ctx) error {
 		totals.Potongan += row.Potongan
 		totals.ManajemenFee += row.ManajemenFee
 		totals.Selisih += row.Selisih
+	}
+
+	if marginPenerimaan > 0 {
+		totals.MonthlyMargin = newMonthlyMargin(marginSum, marginOperasional, marginPenerimaan)
 	}
 
 	return c.JSON(fiber.Map{"year": year, "rows": rows, "totals": totals})

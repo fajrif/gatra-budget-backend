@@ -62,7 +62,8 @@ Thumbs.db
 # -----------------------------------
 .env
 .env.*
-!.env.example  # keep example
+# keep example
+!.env.example
 
 # ignore claude files
 .claude/

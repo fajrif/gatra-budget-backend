@@ -4368,7 +4368,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments, PPN and fees (Kliring invoices), and received (without PPN) minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills.",
+                "description": "Twelve months of one year: expenses (transactions by bulan_realisasi), billed invoices, received payments, PPN and fees (Kliring invoices), and received (without PPN) minus total expenses (project + operational). Operational expenses (cost_operations) are included only when no project_id filter is given. basis=kas (default) places invoices by tgl_tagihan (billed) and tgl_bayar (received). basis=periode places each invoice in every month of its periode_tagihan, so an SPR invoice counts in each month it bills. margin (penerimaan - project expenses) and selisih_operasional (margin - operational expenses), with their percentages of penerimaan, are null unless the month has a bill and penerimaan equals tagihan; their totals cover only those months.",
                 "tags": [
                     "Reports"
                 ],
